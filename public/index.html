@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>ReplyIA</title>
+<link rel="icon" href="data:,">
+<style nonce="__NONCE__">
+  :root {
+    --bg: #070d1a;
+    --bg2: #0b1428;
+    --card: #101a30;
+    --card2: #14213d;
+    --line: #1e2d4d;
+    --text: #e6edf9;
+    --muted: #8da0c4;
+    --blue: #3b82f6;
+    --cyan: #22d3ee;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    background: radial-gradient(1200px 600px at 10% -10%, #0f2a55 0%, transparent 60%),
+                radial-gradient(900px 500px at 100% 0%, #06323f 0%, transparent 55%), var(--bg);
+    background-attachment: fixed;
+    color: var(--text);
+    line-height: 1.45;
+  }
+  h1, h2, h3 { margin: 0 0 .5rem; line-height: 1.2; }
+  h2 { font-size: 1.25rem; }
+  h3 { font-size: 1.05rem; }
+  p { margin: 0 0 .75rem; }
+  .muted { color: var(--muted); }
+  .small { font-size: .85rem; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 16px; }
+
+  /* Botões e campos */
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .btn {
+    border: 1px solid var(--line); background: var(--card2); color: var(--text);
+    padding: .55rem .95rem; border-radius: 10px; cursor: pointer; transition: .15s;
+  }
+  .btn:hover { border-color: var(--cyan); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.primary { background: linear-gradient(135deg, var(--blue), var(--cyan)); border: 0; color: #04101f; font-weight: 700; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.danger { border-color: #5b2330; color: var(--bad); }
+  .btn.danger:hover { border-color: var(--bad); }
+  .btn.danger.stop { background: var(--bad); border-color: var(--bad); color: #1a0508; font-weight: 700; }
+  .btn.danger.stop:hover { filter: brightness(1.1); }
+  .btn.sm { padding: .35rem .65rem; font-size: .85rem; border-radius: 8px; }
+  .field { display: block; margin-bottom: .9rem; }
+  .field > span { display: block; font-size: .85rem; color: var(--muted); margin-bottom: .3rem; }
+  input[type="text"], input[type="email"], input[type="password"], input[type="tel"],
+  input[type="datetime-local"], input[type="date"], select, textarea {
+    width: 100%; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px;
+    padding: .6rem .75rem; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(34,211,238,.15); }
+  textarea { min-height: 150px; resize: vertical; }
+  .check { display: flex; align-items: center; gap: .6rem; margin-bottom: 1rem; cursor: pointer; }
+  .check input { width: 18px; height: 18px; accent-color: var(--cyan); }
+
+  /* Cards */
+  .card { background: linear-gradient(180deg, var(--card), var(--bg2)); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.1rem; margin-bottom: 1rem; }
+  .grid2 { display: grid; gap: 1rem; grid-template-columns: 1fr 1fr; }
+  .grid4 { display: grid; gap: .75rem; grid-template-columns: repeat(4, 1fr); align-items: end; }
+  .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+  .row.between { justify-content: space-between; }
+
+  /* Autenticação */
+  .auth { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+  .auth-box { width: 100%; max-width: 420px; }
+  .logo { font-weight: 800; font-size: 1.6rem; letter-spacing: -.02em; }
+  .logo b { background: linear-gradient(135deg, var(--blue), var(--cyan)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .tabs { display: flex; gap: .4rem; background: var(--bg2); border: 1px solid var(--line); padding: .3rem; border-radius: 12px; margin: 1rem 0; }
+  .tabs button { flex: 1; border: 0; background: transparent; padding: .55rem; border-radius: 9px; cursor: pointer; color: var(--muted); }
+  .tabs button.on { background: var(--card2); color: var(--text); }
+  .error { color: var(--bad); min-height: 1.3rem; font-size: .9rem; margin: 0 0 .5rem; }
+
+  /* App */
+  .top { position: sticky; top: 0; z-index: 5; backdrop-filter: blur(10px); background: rgba(7,13,26,.8); border-bottom: 1px solid var(--line); }
+  .top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; padding-bottom: 12px; flex-wrap: wrap; }
+  nav.tabs { max-width: 560px; }
+  .banner { border-radius: 12px; padding: .8rem 1rem; margin: 1rem 0 0; border: 1px solid; }
+  .banner.warn { background: rgba(251,191,36,.08); border-color: rgba(251,191,36,.4); color: var(--warn); }
+  .banner.bad { background: rgba(248,113,113,.08); border-color: rgba(248,113,113,.4); color: var(--bad); }
+  main.wrap { padding-top: 8px; padding-bottom: 60px; }
+
+  /* Badges */
+  .badge { display: inline-block; padding: .15rem .6rem; border-radius: 999px; font-size: .78rem; border: 1px solid; white-space: nowrap; }
+  .badge.ok { color: var(--ok); border-color: rgba(52,211,153,.4); background: rgba(52,211,153,.08); }
+  .badge.warn { color: var(--warn); border-color: rgba(251,191,36,.4); background: rgba(251,191,36,.08); }
+  .badge.bad { color: var(--bad); border-color: rgba(248,113,113,.4); background: rgba(248,113,113,.08); }
+  .badge.info { color: var(--cyan); border-color: rgba(34,211,238,.4); background: rgba(34,211,238,.08); }
+  .badge.off { color: var(--muted); border-color: var(--line); }
+
+  /* Tabelas */
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; min-width: 640px; }
+  th, td { text-align: left; padding: .65rem .8rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); background: var(--bg2); }
+  tr:last-child td { border-bottom: 0; }
+  td select { padding: .3rem .5rem; min-width: 130px; }
+  td input[type="date"] { padding: .3rem .5rem; width: 150px; }
+  .empty { padding: 1.4rem; text-align: center; color: var(--muted); }
+
+  /* QR */
+  .qrbox { display: grid; place-items: center; min-height: 260px; text-align: center; gap: .6rem; }
+  .qr { width: 280px; max-width: 100%; border-radius: 12px; background: #fff; padding: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: .4rem; background: var(--muted); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .spinner { width: 28px; height: 28px; border: 3px solid var(--line); border-top-color: var(--cyan); border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+    background: var(--card2); border: 1px solid var(--line); padding: .7rem 1.1rem; border-radius: 12px; transition: .25s; z-index: 50; max-width: 90vw; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.err { border-color: var(--bad); color: var(--bad); }
+
+  @media (max-width: 760px) {
+    .grid2, .grid4 { grid-template-columns: 1fr; }
+    .top .wrap { justify-content: center; }
+  }
+</style>
+</head>
+<body>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="root"></div>
+
+<script nonce="__NONCE__">
+(function () {
+  'use strict';
+
+  /* ---------- Utilidades de DOM (sempre textContent / nós de texto) ---------- */
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    var a = attrs || {};
+    Object.keys(a).forEach(function (k) {
+      var v = a[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k === 'value') el.value = v;
+      else if (k === 'checked') el.checked = !!v;
+      else if (k.slice(0, 2) === 'on' && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : String(v));
+    });
+    for (var i = 2; i < arguments.length; i++) append(el, arguments[i]);
+    return el;
+  }
+  function append(el, kid) {
+    if (kid === null || kid === undefined || kid === false) return;
+    if (Array.isArray(kid)) { kid.forEach(function (k) { append(el, k); }); return; }
+    el.appendChild(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+
+  var toastTimer = null;
+  function toast(msg, isErr) {
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = 'toast show' + (isErr ? ' err' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = 'toast'; }, 3500);
+  }
+
+  var TZ = 'America/Sao_Paulo';
+  function fmtDateTime(iso) {
+    if (!iso) return '—';
+    return new Date(iso).toLocaleString('pt-BR', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' });
+  }
+  function fmtDate(iso) {
+    if (!iso) return '—';
+    return new Date(iso).toLocaleDateString('pt-BR', { timeZone: TZ });
+  }
+  function isoDay(iso) {
+    if (!iso) return '';
+    return new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ });
+  }
+  function badge(text, cls) { return h('span', { class: 'badge ' + cls, text: text }); }
+
+  /* ---------- Estado e API ---------- */
+  var state = { token: null, user: null, tab: 'agenda', poll: null };
+
+  function loadToken() { try { return localStorage.getItem('replyia_token'); } catch (e) { return null; } }
+  function saveToken(t) { try { if (t) localStorage.setItem('replyia_token', t); else localStorage.removeItem('replyia_token'); } catch (e) { /* storage indisponível */ } }
+
+  async function api(path, opts) {
+    var o = opts || {};
+    var headers = { 'Content-Type': 'application/json' };
+    if (state.token) headers.Authorization = 'Bearer ' + state.token;
+    var res;
+    try {
+      res = await fetch(path, { method: o.method || 'GET', headers: headers, body: o.body ? JSON.stringify(o.body) : undefined });
+    } catch (e) {
+      throw new Error('Sem conexão com o servidor.');
+    }
+    var data = {};
+    try { data = await res.json(); } catch (e) { /* resposta sem JSON */ }
+    if (res.status === 401 && state.token && path.indexOf('/api/auth/') !== 0) {
+      logout(true);
+      throw new Error(data.erro || 'Sessão expirada.');
+    }
+    if (!res.ok) throw new Error(data.erro || 'Erro inesperado (' + res.status + ').');
+    return data;
+  }
+
+  function stopPoll() { if (state.poll) { clearInterval(state.poll); state.poll = null; } }
+
+  function logout(expired) {
+    stopPoll();
+    clearTimeout(pauseTimer);
+    state.token = null; state.user = null; state.tab = 'agenda';
+    saveToken(null);
+    renderAuth('login');
+    if (expired) toast('Sessão expirada. Entre novamente.', true);
+  }
+
+  /* ---------- Tela de login / registro ---------- */
+  function renderAuth(mode) {
+    stopPoll();
+    var root = document.getElementById('root');
+    var isReg = mode === 'register';
+    var err = h('p', { class: 'error', role: 'alert' });
+    var nome = h('input', { type: 'text', maxlength: 80, autocomplete: 'name', required: true });
+    var email = h('input', { type: 'email', maxlength: 254, autocomplete: 'email', required: true });
+    var senha = h('input', { type: 'password', maxlength: 72, minlength: 8, autocomplete: isReg ? 'new-password' : 'current-password', required: true });
+    var btn = h('button', { class: 'btn primary', type: 'submit', text: isReg ? 'Criar conta' : 'Entrar' });
+
+    var form = h('form', {
+      novalidate: true,
+      onsubmit: async function (ev) {
+        ev.preventDefault();
+        err.textContent = '';
+        btn.disabled = true;
+        try {
+          var body = { email: email.value, senha: senha.value };
+          if (isReg) body.nome = nome.value;
+          var data = await api(isReg ? '/api/auth/register' : '/api/auth/login', { method: 'POST', body: body });
+          state.token = data.token; state.user = data.user;
+          saveToken(data.token);
+          renderApp();
+        } catch (e) {
+          err.textContent = e.message;
+        } finally {
+          btn.disabled = false;
+        }
+      }
+    },
+      isReg ? h('label', { class: 'field' }, h('span', { text: 'Nome' }), nome) : null,
+      h('label', { class: 'field' }, h('span', { text: 'E-mail' }), email),
+      h('label', { class: 'field' }, h('span', { text: 'Senha' + (isReg ? ' (mínimo 8 caracteres)' : '') }), senha),
+      err,
+      btn
+    );
+    btn.style.width = '100%';
+
+    var tabs = h('div', { class: 'tabs' },
+      h('button', { type: 'button', class: isReg ? '' : 'on', text: 'Entrar', onclick: function () { renderAuth('login'); } }),
+      h('button', { type: 'button', class: isReg ? 'on' : '', text: 'Criar conta', onclick: function () { renderAuth('register'); } })
+    );
+
+    root.replaceChildren(
+      h('div', { class: 'auth' },
+        h('div', { class: 'auth-box card' },
+          h('div', { class: 'logo' }, 'Reply', h('b', { text: 'IA' })),
+          h('p', { class: 'muted', text: 'Atendimento no WhatsApp com inteligência artificial.' }),
+          tabs,
+          form,
+          isReg ? h('p', { class: 'muted small', text: 'Novas contas ganham um período de teste gratuito.' }) : null
+        )
+      )
+    );
+  }
+
+  /* ---------- Botão "Eu Assumo" ---------- */
+  var pauseTimer = null;
+
+  function roboPauseButton() {
+    var btn = h('button', { class: 'btn sm danger stop', type: 'button' });
+
+    function isPaused() {
+      var ate = state.user.robo_pausado_ate ? new Date(state.user.robo_pausado_ate).getTime() : 0;
+      return state.user.robo_pausado === true && ate > Date.now();
+    }
+
+    function paint() {
+      clearTimeout(pauseTimer);
+      var paused = isPaused();
+      btn.textContent = paused ? 'Robô pausado · Reativar' : 'Pausar Robô e Eu Assumo';
+      if (paused) {
+        var ms = new Date(state.user.robo_pausado_ate).getTime() - Date.now() + 500;
+        pauseTimer = setTimeout(function () {
+          state.user.robo_pausado = false;
+          state.user.robo_pausado_ate = null;
+          paint();
+          toast('Robô reativado automaticamente.');
+        }, ms);
+      }
+    }
+
+    btn.addEventListener('click', async function () {
+      var quer = !isPaused();
+      btn.disabled = true;
+      try {
+        var d = await api('/api/pausar-robo', { method: 'POST', body: { pausado: quer } });
+        state.user.robo_pausado = d.robo_pausado;
+        state.user.robo_pausado_ate = d.robo_pausado_ate;
+        paint();
+        toast(d.robo_pausado ? 'Robô pausado por 30 min' : 'Robô reativado.');
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    paint();
+    return btn;
+  }
+
+  /* ---------- Shell do app ---------- */
+  function renderApp() {
+    stopPoll();
+    var u = state.user;
+    var root = document.getElementById('root');
+
+    var stateBadge = u.estado === 'ativo' ? badge('Conta ativa', 'ok')
+      : u.estado === 'vencido' ? badge('Vencida', 'bad') : badge('Pausada', 'warn');
+
+    var banner = null;
+    if (u.estado === 'vencido') {
+      banner = h('div', { class: 'banner bad', text: 'Seu plano venceu em ' + fmtDate(u.data_vencimento) + '. O robô está suspenso e responderá com um aviso de suspensão. Entre em contato para renovar.' });
+    } else if (u.estado === 'pausado') {
+      banner = h('div', { class: 'banner warn', text: 'Sua conta está pausada pelo administrador. O robô não está respondendo clientes.' });
+    }
+
+    var tabDefs = [['agenda', 'Agendamentos'], ['robo', 'Meu Robô']];
+    if (u.role === 'admin') tabDefs.push(['admin', 'Administração']);
+    if (!tabDefs.some(function (t) { return t[0] === state.tab; })) state.tab = 'agenda';
+
+    var view = h('div', { id: 'view' });
+    var nav = h('nav', { class: 'tabs' }, tabDefs.map(function (t) {
+      return h('button', {
+        type: 'button', class: state.tab === t[0] ? 'on' : '', text: t[1],
+        onclick: function () { state.tab = t[0]; renderApp(); }
+      });
+    }));
+
+    root.replaceChildren(
+      h('header', { class: 'top' },
+        h('div', { class: 'wrap' },
+          h('div', { class: 'logo' }, 'Reply', h('b', { text: 'IA' })),
+          h('div', { class: 'row' },
+            stateBadge,
+            h('span', { class: 'muted small', text: u.nome + ' · vence em ' + fmtDate(u.data_vencimento) }),
+            roboPauseButton(),
+            h('button', { class: 'btn sm', type: 'button', text: 'Sair', onclick: function () { logout(false); } })
+          )
+        )
+      ),
+      h('main', { class: 'wrap' }, banner, nav, view)
+    );
+
+    if (state.tab === 'agenda') viewAgenda(view);
+    else if (state.tab === 'robo') viewRobo(view);
+    else viewAdmin(view);
+  }
+
+  /* ---------- Aba: Agendamentos ---------- */
+  var AG_STATUS = [['pendente', 'Pendente'], ['confirmado', 'Confirmado'], ['concluido', 'Concluído'], ['cancelado', 'Cancelado']];
+  var AG_BADGE = { pendente: 'warn', confirmado: 'info', concluido: 'ok', cancelado: 'bad' };
+
+  function viewAgenda(view) {
+    var list = h('div');
+    var nome = h('input', { type: 'text', maxlength: 80, required: true });
+    var tel = h('input', { type: 'tel', maxlength: 30 });
+    var servico = h('input', { type: 'text', maxlength: 120 });
+    var quando = h('input', { type: 'datetime-local', required: true });
+    var btn = h('button', { class: 'btn primary', type: 'submit', text: 'Adicionar' });
+
+    var form = h('form', {
+      novalidate: true,
+      onsubmit: async function (ev) {
+        ev.preventDefault();
+        if (!nome.value.trim() || !quando.value) { toast('Informe o cliente e a data/hora.', true); return; }
+        btn.disabled = true;
+        try {
+          await api('/api/agendamentos', { method: 'POST', body: {
+            cliente_nome: nome.value, cliente_telefone: tel.value, servico: servico.value,
+            data_hora: new Date(quando.value).toISOString()
+          } });
+          nome.value = ''; tel.value = ''; servico.value = ''; quando.value = '';
+          toast('Agendamento adicionado.');
+          load();
+        } catch (e) { toast(e.message, true); }
+        finally { btn.disabled = false; }
+      }
+    },
+      h('div', { class: 'grid4' },
+        h('label', { class: 'field' }, h('span', { text: 'Cliente' }), nome),
+        h('label', { class: 'field' }, h('span', { text: 'Telefone' }), tel),
+        h('label', { class: 'field' }, h('span', { text: 'Serviço' }), servico),
+        h('label', { class: 'field' }, h('span', { text: 'Data e hora' }), quando)
+      ),
+      btn
+    );
+
+    view.replaceChildren(
+      h('div', { class: 'card' }, h('h2', { text: 'Novo agendamento' }), form),
+      h('div', { class: 'card' },
+        h('h2', { text: 'Agenda' }),
+        h('p', { class: 'muted small', text: 'Agendamentos feitos pelo robô no WhatsApp aparecem aqui automaticamente.' }),
+        list
+      )
+    );
+
+    async function load() {
+      list.replaceChildren(h('div', { class: 'empty', text: 'Carregando…' }));
+      try {
+        var data = await api('/api/agendamentos');
+        if (!data.agendamentos.length) { list.replaceChildren(h('div', { class: 'empty', text: 'Nenhum agendamento ainda.' })); return; }
+        var rows = data.agendamentos.map(function (a) {
+          var sel = h('select', {
+            onchange: async function () {
+              try { await api('/api/agendamentos/' + a.id, { method: 'PATCH', body: { status: sel.value } }); toast('Status atualizado.'); load(); }
+              catch (e) { toast(e.message, true); }
+            }
+          }, AG_STATUS.map(function (s) { return h('option', { value: s[0], text: s[1] }); }));
+          sel.value = a.status;
+          return h('tr', null,
+            h('td', { text: fmtDateTime(a.data_hora) }),
+            h('td', { text: a.cliente_nome }),
+            h('td', { text: a.cliente_telefone || '—' }),
+            h('td', { text: a.servico || '—' }),
+            h('td', null, badge(a.origem === 'robo' ? 'Robô' : 'Manual', a.origem === 'robo' ? 'info' : 'off')),
+            h('td', null, sel),
+            h('td', null, h('button', {
+              class: 'btn sm danger', type: 'button', text: 'Excluir',
+              onclick: async function () {
+                if (!confirm('Excluir este agendamento?')) return;
+                try { await api('/api/agendamentos/' + a.id, { method: 'DELETE' }); toast('Agendamento excluído.'); load(); }
+                catch (e) { toast(e.message, true); }
+              }
+            }))
+          );
+        });
+        list.replaceChildren(h('div', { class: 'tablewrap' }, h('table', null,
+          h('thead', null, h('tr', null, ['Quando', 'Cliente', 'Telefone', 'Serviço', 'Origem', 'Status', ''].map(function (t) { return h('th', { text: t }); }))),
+          h('tbody', null, rows)
+        )));
+      } catch (e) { list.replaceChildren(h('div', { class: 'empty', text: e.message })); }
+    }
+    load();
+  }
+
+  /* ---------- Aba: Meu Robô ---------- */
+  function viewRobo(view) {
+    var waBox = h('div', { class: 'qrbox' });
+    var connectBtn;
+
+    function paint(d) {
+      var st = d.status;
+      if (st === 'connected') {
+        waBox.replaceChildren(
+          h('div', null, h('span', { class: 'dot on' }), h('strong', { text: 'WhatsApp conectado' })),
+          h('p', { class: 'muted', text: d.phone ? 'Número: +' + d.phone : 'Aparelho pareado.' }),
+          h('button', {
+            class: 'btn danger', type: 'button', text: 'Desconectar',
+            onclick: async function () {
+              if (!confirm('Desconectar o WhatsApp? Será preciso ler o QR Code novamente.')) return;
+              stopPoll();
+              try { await api('/api/whatsapp/disconnect', { method: 'POST' }); toast('WhatsApp desconectado.'); paint({ status: 'disconnected' }); }
+              catch (e) { toast(e.message, true); }
+            }
+          })
+        );
+      } else if (st === 'qr' && d.qr && /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(d.qr)) {
+        var img = h('img', { class: 'qr', alt: 'QR Code para conectar o WhatsApp' });
+        img.src = d.qr;
+        waBox.replaceChildren(
+          img,
+          h('p', { class: 'muted small', text: 'No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho → aponte para este código.' })
+        );
+      } else if (st === 'connecting' || st === 'error' || st === 'qr') {
+        waBox.replaceChildren(h('div', { class: 'spinner' }), h('p', { class: 'muted', text: 'Preparando conexão… o QR Code aparece em instantes.' }));
+      } else {
+        connectBtn = h('button', { class: 'btn primary', type: 'button', text: 'Conectar WhatsApp', onclick: startConnect });
+        waBox.replaceChildren(
+          h('div', null, h('span', { class: 'dot' }), h('strong', { text: 'WhatsApp desconectado' })),
+          h('p', { class: 'muted', text: 'Conecte o número que o robô vai usar para atender seus clientes.' }),
+          connectBtn
+        );
+      }
+    }
+
+    async function tick() {
+      try {
+        var d = await api('/api/whatsapp/qrcode');
+        paint(d);
+        if (d.status === 'connected' || d.status === 'disconnected') { stopPoll(); if (d.status === 'connected') toast('WhatsApp conectado!'); }
+      } catch (e) { stopPoll(); toast(e.message, true); }
+    }
+    function startConnect() {
+      if (connectBtn) connectBtn.disabled = true;
+      paint({ status: 'connecting' });
+      stopPoll();
+      tick();
+      state.poll = setInterval(tick, 3000);
+    }
+
+    // configuração do robô
+    var negocio = h('input', { type: 'text', maxlength: 80 });
+    var instr = h('textarea', { maxlength: 4000, placeholder: 'Ex.: Horário: seg a sáb, 9h às 18h. Serviços: corte R$ 40, barba R$ 30. Endereço: Rua X, 123. Formas de pagamento: Pix e cartão.' });
+    var ativo = h('input', { type: 'checkbox', checked: true });
+    var saveBtn = h('button', { class: 'btn primary', type: 'submit', text: 'Salvar configurações' });
+    var cfgForm = h('form', {
+      novalidate: true,
+      onsubmit: async function (ev) {
+        ev.preventDefault();
+        saveBtn.disabled = true;
+        try {
+          await api('/api/robo', { method: 'PUT', body: { nome_negocio: negocio.value, instrucoes: instr.value, robo_ativo: ativo.checked } });
+          toast('Configurações salvas.');
+        } catch (e) { toast(e.message, true); }
+        finally { saveBtn.disabled = false; }
+      }
+    },
+      h('label', { class: 'field' }, h('span', { text: 'Nome do negócio' }), negocio),
+      h('label', { class: 'field' }, h('span', { text: 'Informações para a IA (serviços, preços, horários, regras)' }), instr),
+      h('label', { class: 'check' }, ativo, h('span', { text: 'Robô ligado (responder clientes automaticamente)' })),
+      saveBtn
+    );
+
+    view.replaceChildren(
+      h('div', { class: 'grid2' },
+        h('div', { class: 'card' }, h('h2', { text: 'Conexão com o WhatsApp' }), waBox),
+        h('div', { class: 'card' }, h('h2', { text: 'Como o robô atende' }), cfgForm)
+      )
+    );
+
+    paint({ status: 'connecting' });
+    api('/api/robo').then(function (c) {
+      negocio.value = c.nome_negocio || ''; instr.value = c.instrucoes || ''; ativo.checked = c.robo_ativo !== false;
+    }).catch(function (e) { toast(e.message, true); });
+
+    api('/api/whatsapp/status').then(function (d) {
+      paint(d);
+      if (d.status === 'connecting' || d.status === 'qr' || d.status === 'error') {
+        stopPoll(); tick(); state.poll = setInterval(tick, 3000);
+      }
+    }).catch(function (e) { paint({ status: 'disconnected' }); toast(e.message, true); });
+  }
+
+  /* ---------- Aba: Administração ---------- */
+  var EST = { ativo: ['Ativo', 'ok'], vencido: ['Vencido', 'bad'], pausado: ['Pausado', 'warn'] };
+  var WA = { connected: ['Conectado', 'ok'], qr: ['Aguardando QR', 'info'], connecting: ['Conectando', 'info'], error: ['Reconectando', 'warn'], disconnected: ['Desconectado', 'off'] };
+
+  function viewAdmin(view) {
+    var box = h('div');
+    view.replaceChildren(
+      h('div', { class: 'card' },
+        h('div', { class: 'row between' },
+          h('h2', { text: 'Usuários' }),
+          h('button', { class: 'btn sm', type: 'button', text: 'Atualizar', onclick: function () { load(); } })
+        ),
+        h('p', { class: 'muted small', text: 'Pausar ou deixar vencer o plano bloqueia o robô: ele passa a enviar apenas um aviso de suspensão.' }),
+        box
+      )
+    );
+
+    async function act(fn, okMsg) {
+      try { await fn(); toast(okMsg); load(); } catch (e) { toast(e.message, true); }
+    }
+
+    async function load() {
+      box.replaceChildren(h('div', { class: 'empty', text: 'Carregando…' }));
+      try {
+        var data = await api('/api/admin/usuarios');
+        if (!data.usuarios.length) { box.replaceChildren(h('div', { class: 'empty', text: 'Nenhum usuário.' })); return; }
+        var rows = data.usuarios.map(function (u) {
+          var me = u.id === state.user.id;
+          var est = EST[u.estado] || ['—', 'off'];
+          var wa = WA[u.whatsapp] || WA.disconnected;
+          var dateIn = h('input', { type: 'date', value: isoDay(u.data_vencimento), 'aria-label': 'Data de vencimento' });
+          return h('tr', null,
+            h('td', null, h('strong', { text: u.nome }), h('div', { class: 'muted small', text: u.email })),
+            h('td', null, badge(u.role === 'admin' ? 'Admin' : 'Cliente', u.role === 'admin' ? 'info' : 'off')),
+            h('td', null, badge(est[0], est[1])),
+            h('td', null, badge(wa[0], wa[1])),
+            h('td', null, h('div', { class: 'row' },
+              dateIn,
+              h('button', {
+                class: 'btn sm', type: 'button', text: 'Definir',
+                onclick: function () {
+                  if (!dateIn.value) { toast('Escolha uma data.', true); return; }
+                  act(function () { return api('/api/admin/usuarios/' + u.id + '/vencimento', { method: 'PATCH', body: { data_vencimento: dateIn.value } }); }, 'Vencimento atualizado.');
+                }
+              }),
+              h('button', {
+                class: 'btn sm', type: 'button', text: '+30 dias',
+                onclick: function () { act(function () { return api('/api/admin/usuarios/' + u.id + '/vencimento', { method: 'PATCH', body: { dias: 30 } }); }, 'Renovado por 30 dias.'); }
+              })
+            )),
+            h('td', null, h('div', { class: 'row' },
+              me ? null : h('button', {
+                class: 'btn sm', type: 'button', text: u.status === 'ativo' ? 'Pausar' : 'Reativar',
+                onclick: function () {
+                  var novo = u.status === 'ativo' ? 'pausado' : 'ativo';
+                  act(function () { return api('/api/admin/usuarios/' + u.id + '/status', { method: 'PATCH', body: { status: novo } }); }, novo === 'pausado' ? 'Usuário pausado.' : 'Usuário reativado.');
+                }
+              }),
+              me ? null : h('button', {
+                class: 'btn sm danger', type: 'button', text: 'Excluir',
+                onclick: function () {
+                  if (!confirm('Excluir "' + u.nome + '" e todos os dados dele? Isso não pode ser desfeito.')) return;
+                  act(function () { return api('/api/admin/usuarios/' + u.id, { method: 'DELETE' }); }, 'Usuário excluído.');
+                }
+              })
+            ))
+          );
+        });
+        box.replaceChildren(h('div', { class: 'tablewrap' }, h('table', null,
+          h('thead', null, h('tr', null, ['Usuário', 'Perfil', 'Conta', 'WhatsApp', 'Vencimento', 'Ações'].map(function (t) { return h('th', { text: t }); }))),
+          h('tbody', null, rows)
+        )));
+      } catch (e) { box.replaceChildren(h('div', { class: 'empty', text: e.message })); }
+    }
+    load();
+  }
+
+  /* ---------- Boot ---------- */
+  async function boot() {
+    state.token = loadToken();
+    if (!state.token) { renderAuth('login'); return; }
+    try {
+      var data = await api('/api/me');
+      state.user = data.user;
+      renderApp();
+    } catch (e) {
+      state.token = null; saveToken(null);
+      renderAuth('login');
+    }
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
