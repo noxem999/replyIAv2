@@ -76,7 +76,7 @@ if (process.env.JWT_SECRET.length < 32) {
 
 const PORT = Number(process.env.PORT) || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
-const GROQ_MODEL = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
 const TRIAL_DAYS = Number.isInteger(Number(process.env.TRIAL_DAYS)) ? Number(process.env.TRIAL_DAYS) : 3;
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY, {
