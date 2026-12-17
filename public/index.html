@@ -273,10 +273,138 @@
           h('p', { class: 'muted', text: 'Atendimento no WhatsApp com inteligência artificial.' }),
           tabs,
           form,
+          isReg ? null : h('p', { class: 'small' }, h('a', { href: '#', text: 'Esqueci minha senha', onclick: function (ev) { ev.preventDefault(); renderForgot(); } })),
           isReg ? h('p', { class: 'muted small', text: 'Novas contas ganham um período de teste gratuito.' }) : null
         )
       )
     );
+  }
+
+  /* ---------- Recuperação de senha ---------- */
+  function authShell(children) {
+    document.getElementById('root').replaceChildren(
+      h('div', { class: 'auth' },
+        h('div', { class: 'auth-box card' },
+          h('div', { class: 'logo' }, 'Reply', h('b', { text: 'IA' })),
+          children,
+          h('p', { class: 'small' }, h('a', { href: '#', text: 'Voltar ao login', onclick: function (ev) { ev.preventDefault(); renderAuth('login'); } }))
+        )
+      )
+    );
+  }
+
+  function renderForgot() {
+    var msg = h('p', { class: 'muted small', role: 'status' });
+    var email = h('input', { type: 'email', maxlength: 254, autocomplete: 'email', required: true });
+    var btn = h('button', { class: 'btn primary', type: 'submit', text: 'Enviar link' });
+    btn.style.width = '100%';
+    authShell([
+      h('h2', { text: 'Redefinir senha' }),
+      h('p', { class: 'muted', text: 'Informe seu e-mail e enviaremos um link válido por 1 hora.' }),
+      h('form', {
+        novalidate: true,
+        onsubmit: async function (ev) {
+          ev.preventDefault();
+          btn.disabled = true;
+          try {
+            var d = await api('/api/auth/forgot', { method: 'POST', body: { email: email.value } });
+            msg.textContent = d.mensagem || 'Se o e-mail estiver cadastrado, enviaremos o link.';
+          } catch (e) { msg.textContent = e.message; }
+          finally { btn.disabled = false; }
+        }
+      }, h('label', { class: 'field' }, h('span', { text: 'E-mail' }), email), msg, btn)
+    ]);
+  }
+
+  function renderReset(token) {
+    var err = h('p', { class: 'error', role: 'alert' });
+    var senha = h('input', { type: 'password', maxlength: 72, minlength: 8, autocomplete: 'new-password', required: true });
+    var btn = h('button', { class: 'btn primary', type: 'submit', text: 'Salvar nova senha' });
+    btn.style.width = '100%';
+    authShell([
+      h('h2', { text: 'Nova senha' }),
+      h('form', {
+        novalidate: true,
+        onsubmit: async function (ev) {
+          ev.preventDefault();
+          err.textContent = '';
+          btn.disabled = true;
+          try {
+            await api('/api/auth/reset', { method: 'POST', body: { token: token, senha: senha.value } });
+            toast('Senha alterada. Entre com a nova senha.');
+            renderAuth('login');
+          } catch (e) { err.textContent = e.message; }
+          finally { btn.disabled = false; }
+        }
+      }, h('label', { class: 'field' }, h('span', { text: 'Nova senha (mínimo 8 caracteres)' }), senha), err, btn)
+    ]);
+  }
+
+  /* ---------- Aba: Meu plano ---------- */
+  function viewPlano(view) {
+    var box = h('div', { class: 'card' }, h('p', { class: 'muted', text: 'Carregando…' }));
+    view.replaceChildren(box);
+
+    function money(v) { return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+    function abrir(url) {
+      if (typeof url === 'string' && /^https:\/\//.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
+      else toast('Link de pagamento indisponível no momento.', true);
+    }
+
+    async function load() {
+      try {
+        var p = await api('/api/plano');
+        var u = state.user;
+        var cpf = h('input', { type: 'text', inputmode: 'numeric', maxlength: 18, placeholder: 'CPF ou CNPJ' });
+        var rows = [
+          h('h2', { text: 'Meu plano' }),
+          h('p', {}, 'Situação: ', p.assinante ? badge('Assinatura ativa', 'ok') : badge(u.estado === 'ativo' ? 'Período de teste / avulso' : 'Sem assinatura', u.estado === 'ativo' ? 'info' : 'bad')),
+          h('p', { class: 'muted', text: 'Acesso até ' + fmtDate(u.data_vencimento) + (u.em_tolerancia ? ' (em prazo de tolerância — pague para evitar a suspensão)' : '') + '.' })
+        ];
+        if (!p.configurado) {
+          rows.push(h('p', { class: 'muted', text: 'Pagamento online ainda não está disponível. Fale com o administrador para renovar.' }));
+        } else if (!p.assinante) {
+          var btn = h('button', { class: 'btn primary', type: 'button', text: 'Assinar ' + p.nome + ' — ' + money(p.valor) + '/mês' });
+          btn.addEventListener('click', async function () {
+            btn.disabled = true;
+            try {
+              var d = await api('/api/plano/assinar', { method: 'POST', body: { cpf_cnpj: cpf.value } });
+              abrir(d.url);
+              toast('Assinatura criada. Conclua o pagamento na página aberta.');
+              load();
+            } catch (e) { toast(e.message, true); btn.disabled = false; }
+          });
+          rows.push(
+            h('p', { class: 'muted small', text: 'Pix, boleto ou cartão. O acesso é renovado automaticamente quando o pagamento é confirmado.' }),
+            h('label', { class: 'field' }, h('span', { text: 'CPF ou CNPJ (exigido para emitir a cobrança)' }), cpf),
+            btn
+          );
+        } else {
+          var pay = h('button', { class: 'btn primary', type: 'button', text: 'Pagar / 2ª via' });
+          pay.addEventListener('click', async function () {
+            pay.disabled = true;
+            try { abrir((await api('/api/plano/cobranca')).url); } catch (e) { toast(e.message, true); }
+            finally { pay.disabled = false; }
+          });
+          var cancel = h('button', { class: 'btn danger', type: 'button', text: 'Cancelar assinatura' });
+          cancel.addEventListener('click', async function () {
+            if (!confirm('Cancelar a assinatura? O acesso continua até o vencimento atual.')) return;
+            cancel.disabled = true;
+            try { await api('/api/plano', { method: 'DELETE' }); toast('Assinatura cancelada.'); await refreshUser(); load(); }
+            catch (e) { toast(e.message, true); cancel.disabled = false; }
+          });
+          rows.push(h('div', { class: 'row' }, pay, cancel));
+        }
+        box.replaceChildren.apply(box, rows);
+      } catch (e) {
+        box.replaceChildren(h('p', { class: 'error', text: e.message }));
+      }
+    }
+    load();
+  }
+
+  async function refreshUser() {
+    try { state.user = (await api('/api/me')).user; } catch (e) { /* mantém estado atual */ }
   }
 
   /* ---------- Botão "Eu Assumo" ---------- */
@@ -341,7 +469,22 @@
       banner = h('div', { class: 'banner warn', text: 'Sua conta está pausada pelo administrador. O robô não está respondendo clientes.' });
     }
 
-    var tabDefs = [['agenda', 'Agendamentos'], ['robo', 'Meu Robô']];
+    var extra = [];
+    if (u.estado === 'ativo' && u.em_tolerancia) {
+      extra.push(h('div', { class: 'banner warn', text: 'Pagamento em atraso: seu acesso vai ser suspenso em breve. Abra a aba "Meu plano" para regularizar.' }));
+    }
+    if (u.email_verificado === false) {
+      var reenviar = h('button', { class: 'btn sm', type: 'button', text: 'Reenviar e-mail' });
+      reenviar.addEventListener('click', async function () {
+        reenviar.disabled = true;
+        try { await api('/api/auth/resend-verification', { method: 'POST', body: {} }); toast('E-mail enviado. Confira sua caixa de entrada.'); }
+        catch (e) { toast(e.message, true); }
+        finally { reenviar.disabled = false; }
+      });
+      extra.push(h('div', { class: 'banner warn' }, 'Confirme seu e-mail para conectar o WhatsApp. ', reenviar));
+    }
+
+    var tabDefs = [['agenda', 'Agendamentos'], ['robo', 'Meu Robô'], ['plano', 'Meu plano']];
     if (u.role === 'admin') tabDefs.push(['admin', 'Administração']);
     if (!tabDefs.some(function (t) { return t[0] === state.tab; })) state.tab = 'agenda';
 
@@ -365,17 +508,18 @@
           )
         )
       ),
-      h('main', { class: 'wrap' }, banner, nav, view)
+      h('main', { class: 'wrap' }, banner, extra, nav, view)
     );
 
     if (state.tab === 'agenda') viewAgenda(view);
     else if (state.tab === 'robo') viewRobo(view);
+    else if (state.tab === 'plano') viewPlano(view);
     else viewAdmin(view);
   }
 
   /* ---------- Aba: Agendamentos ---------- */
-  var AG_STATUS = [['pendente', 'Pendente'], ['confirmado', 'Confirmado'], ['concluido', 'Concluído'], ['cancelado', 'Cancelado']];
-  var AG_BADGE = { pendente: 'warn', confirmado: 'info', concluido: 'ok', cancelado: 'bad' };
+  var AG_STATUS = [['pendente', 'Pendente'], ['confirmado', 'Confirmado'], ['concluido', 'Concluído'], ['cancelado', 'Cancelado'], ['faltou', 'Faltou']];
+  var AG_BADGE = { pendente: 'warn', confirmado: 'info', concluido: 'ok', cancelado: 'bad', faltou: 'bad' };
 
   function viewAgenda(view) {
     var list = h('div');
@@ -637,7 +781,15 @@
 
   /* ---------- Boot ---------- */
   async function boot() {
+    var hash = location.hash || '';
+    var m = /^#(redefinir|verificar)=([0-9a-f]{64})$/.exec(hash);
+    if (m) { try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignora */ } }
+    if (m && m[1] === 'redefinir') { renderReset(m[2]); return; }
     state.token = loadToken();
+    if (m && m[1] === 'verificar') {
+      try { await api('/api/auth/verify-email', { method: 'POST', body: { token: m[2] } }); toast('E-mail confirmado!'); }
+      catch (e) { toast(e.message, true); }
+    }
     if (!state.token) { renderAuth('login'); return; }
     try {
       var data = await api('/api/me');

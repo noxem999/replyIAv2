@@ -21,3 +21,15 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
+      - key: APP_URL
+        sync: false
+      - key: ASAAS_API_KEY
+        sync: false
+      - key: ASAAS_WEBHOOK_TOKEN
+        sync: false
+      - key: PLANO_VALOR
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false

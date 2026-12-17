@@ -19,8 +19,32 @@ const { createClient } = require('@supabase/supabase-js');
 const Groq = require('groq-sdk');
 const QRCode = require('qrcode');
 const pino = require('pino');
+const cron = require('node-cron');
 const { Boom } = require('@hapi/boom');
 const baileys = require('@whiskeysockets/baileys');
+
+const {
+  TZ,
+  DAY_MS,
+  PAUSA_MINUTOS,
+  MSG_FECHADO,
+  EMAIL_RE,
+  isUuid,
+  str,
+  phoneFromJid,
+  endOfDayBR,
+  accountState,
+  isAccountActive,
+  emTolerancia,
+  isRoboPausado,
+  foraDoHorario,
+} = require('./lib/regras');
+const { criarFila } = require('./lib/fila');
+const { criarAgenda, AGENDAR_STRIP_RE, MSG_ERRO_AGENDA } = require('./lib/agenda');
+const { criarRelatorio } = require('./lib/relatorio');
+const { criarEmail } = require('./lib/email');
+const { criarConta } = require('./lib/conta');
+const { criarAsaas, ErroNegocio } = require('./lib/asaas');
 
 const makeWASocket = baileys.default || baileys.makeWASocket;
 const {
@@ -54,7 +78,6 @@ const PORT = Number(process.env.PORT) || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
 const GROQ_MODEL = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
 const TRIAL_DAYS = Number.isInteger(Number(process.env.TRIAL_DAYS)) ? Number(process.env.TRIAL_DAYS) : 3;
-const TZ = 'America/Sao_Paulo';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -62,49 +85,26 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SER
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY, timeout: 30000, maxRetries: 1 });
 
 const DUMMY_HASH = bcrypt.hashSync('replyia-dummy-password', 10);
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /* ------------------------------------------------------------------ */
-/* Utilidades                                                          */
+/* Utilidades e serviços                                               */
 /* ------------------------------------------------------------------ */
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
-
-const isUuid = (v) => typeof v === 'string' && UUID_RE.test(v);
-const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-
-function endOfDayBR(dateStr) {
-  if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
-  const d = new Date(`${dateStr}T23:59:59-03:00`);
-  return Number.isNaN(d.getTime()) ? null : d;
+// URL pública do app, usada nos links dos e-mails. Vem do ambiente, NUNCA do cabeçalho Host
+// (senão um atacante poderia fazer o e-mail de recuperação apontar para outro site).
+function appUrl() {
+  const bruto = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '';
+  try {
+    const u = new URL(bruto);
+    return /^https?:$/.test(u.protocol) ? u.origin : null;
+  } catch (e) {
+    return null;
+  }
 }
 
-function accountState(u) {
-  if (u.status !== 'ativo') return 'pausado';
-  if (!u.data_vencimento || new Date(u.data_vencimento).getTime() < Date.now()) return 'vencido';
-  return 'ativo';
-}
-const isAccountActive = (u) => accountState(u) === 'ativo';
-
-/* ---- "Eu Assumo" e horário comercial ---- */
-const PAUSA_MINUTOS = 30;
-const HORA_ABRE = 8; // abre às 08h
-const HORA_FECHA = 22; // fecha às 22h
-const MSG_FECHADO = 'Olá! No momento estamos fechados. Deixe sua mensagem que responderemos a partir das 8h.';
-
-function isRoboPausado(u) {
-  if (!u || u.robo_pausado !== true) return false;
-  if (!u.robo_pausado_ate) return true;
-  return new Date(u.robo_pausado_ate).getTime() > Date.now();
-}
-
-function foraDoHorario(date = new Date()) {
-  const hora = Number(
-    new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(date)
-  );
-  return hora >= HORA_FECHA || hora < HORA_ABRE;
-}
+const emailSvc = criarEmail({ log });
+const conta = criarConta({ supabase, log, email: emailSvc, hashSenha: (s) => bcrypt.hash(s, 10), appUrl });
+const asaas = criarAsaas({ supabase, log });
 
 function publicUser(u) {
   const pausado = isRoboPausado(u);
@@ -116,13 +116,12 @@ function publicUser(u) {
     status: u.status,
     data_vencimento: u.data_vencimento,
     estado: accountState(u),
+    em_tolerancia: emTolerancia(u),
+    assinante: u.assinatura_status === 'ativa',
+    email_verificado: u.email_verificado !== false,
     robo_pausado: pausado,
     robo_pausado_ate: pausado ? u.robo_pausado_ate || null : null,
   };
-}
-
-function phoneFromJid(jid) {
-  return String(jid || '').split('@')[0].split(':')[0];
 }
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -428,6 +427,10 @@ async function restoreSessions() {
 /* Mensagens recebidas + IA                                            */
 /* ------------------------------------------------------------------ */
 
+/* ---------- Anti-ban: fila de envio com delay humano (lib/fila.js) ---------- */
+// Toda mensagem do cliente sai por uma fila, uma por vez, depois de 2 a 5 s "digitando".
+const { sendHumanized } = criarFila();
+
 const chains = new Map(); // serializa mensagens por conversa
 const histories = new Map(); // `${userId}:${jid}` -> { msgs, ts }
 const noticeSent = new Map(); // `${userId}:${jid}` -> timestamp do aviso de suspensão
@@ -482,33 +485,8 @@ function buildSystemPrompt(cfg) {
   ].join('\n');
 }
 
-const AGENDAR_RE = /\[\[AGENDAR\|([^|\]]{1,80})\|(\d{4}-\d{2}-\d{2})\|(\d{2}:\d{2})\|([^\]]{1,120})\]\]/;
-const AGENDAR_STRIP_RE = /\[\[AGENDAR[^\]]*\]\]/g;
-
-async function saveAppointmentFromReply(userId, jid, pushName, reply) {
-  const m = reply.match(AGENDAR_RE);
-  if (!m) return;
-  const [, nome, dia, hora, servico] = m;
-  const dataHora = new Date(`${dia}T${hora}:00-03:00`);
-  const now = Date.now();
-  if (Number.isNaN(dataHora.getTime()) || dataHora.getTime() < now - 60 * 60 * 1000 || dataHora.getTime() > now + 366 * DAY_MS) {
-    log.warn({ userId, dia, hora }, 'Agendamento da IA ignorado: data inválida');
-    return;
-  }
-  const { error } = await supabase.from('agendamentos').upsert(
-    {
-      usuario_id: userId,
-      cliente_nome: str(nome, 80) || pushName || 'Cliente',
-      cliente_telefone: phoneFromJid(jid),
-      servico: str(servico, 120),
-      data_hora: dataHora.toISOString(),
-      status: 'pendente',
-      origem: 'robo',
-    },
-    { onConflict: 'usuario_id,cliente_telefone,data_hora', ignoreDuplicates: true }
-  );
-  if (error) log.error({ userId, err: error.message }, 'Falha ao salvar agendamento');
-}
+// Agendamento feito pela IA, com proteção contra overbooking (lib/agenda.js)
+const { saveAppointmentFromReply } = criarAgenda({ supabase, log });
 
 async function onMessages(s, { messages, type }) {
   if (type !== 'notify') return;
@@ -535,7 +513,7 @@ async function processMessage(s, msg) {
   // 1) Verifica a conta do cliente no Supabase ANTES de chamar a IA
   const { data: user, error: userErr } = await supabase
     .from('usuarios')
-    .select('id, status, data_vencimento, robo_pausado, robo_pausado_ate')
+    .select('id, status, data_vencimento, assinatura_status, robo_pausado, robo_pausado_ate')
     .eq('id', s.userId)
     .maybeSingle();
   if (userErr || !user) {
@@ -548,7 +526,7 @@ async function processMessage(s, msg) {
     const last = noticeSent.get(key) || 0;
     if (Date.now() - last > NOTICE_COOLDOWN) {
       noticeSent.set(key, Date.now());
-      await sock.sendMessage(jid, {
+      await sendHumanized(s, jid, {
         text: '⚠️ O atendimento automático deste número está temporariamente suspenso. Por favor, tente novamente mais tarde ou entre em contato diretamente com o estabelecimento.',
       });
     }
@@ -573,7 +551,7 @@ async function processMessage(s, msg) {
     const lastClosed = noticeSent.get(closedKey) || 0;
     if (Date.now() - lastClosed > NOTICE_COOLDOWN) {
       noticeSent.set(closedKey, Date.now());
-      await sock.sendMessage(jid, { text: MSG_FECHADO });
+      await sendHumanized(s, jid, { text: MSG_FECHADO });
     }
     return;
   }
@@ -600,9 +578,12 @@ async function processMessage(s, msg) {
     reply = 'Desculpe, estou com uma instabilidade no momento. Tente novamente em alguns instantes, por favor.';
   }
 
-  await saveAppointmentFromReply(s.userId, jid, msg.pushName, reply).catch((e) =>
-    log.error({ err: e.message }, 'Erro ao registrar agendamento')
-  );
+  const ag = await saveAppointmentFromReply(s.userId, jid, msg.pushName, reply).catch((e) => {
+    log.error({ err: e.message }, 'Erro ao registrar agendamento');
+    return { erro: true };
+  });
+  if (ag && ag.ocupado) reply = ag.mensagem; // horário ocupado: a confirmação da IA é descartada
+  else if (ag && ag.erro) reply = MSG_ERRO_AGENDA;
 
   const clean = reply.replace(AGENDAR_STRIP_RE, '').trim().slice(0, 3500);
   if (!clean) return;
@@ -612,14 +593,11 @@ async function processMessage(s, msg) {
   hist.ts = Date.now();
   histories.set(hKey, hist);
 
-  const current = s.sock || sock;
-  try {
-    await current.sendPresenceUpdate('composing', jid);
-  } catch (e) {
-    /* presença é opcional */
-  }
-  await current.sendMessage(jid, { text: clean });
+  await sendHumanized(s, jid, { text: clean });
 }
+
+/* ---------- Relatório diário às 20h (lib/relatorio.js) ---------- */
+const relatorio = criarRelatorio({ supabase, log, sessions, sendHumanized });
 
 /* ------------------------------------------------------------------ */
 /* Express                                                             */
@@ -670,6 +648,7 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
   message: { erro: 'Limite de requisições excedido.' },
 });
+app.post('/webhooks/asaas', asaas.webhookHandler);
 app.use('/api', apiLimiter);
 
 /* ---------- Auth ---------- */
@@ -689,11 +668,14 @@ async function requireAuth(req, res, next) {
     }
     const { data: user, error } = await supabase
       .from('usuarios')
-      .select('id, nome, email, role, status, data_vencimento, robo_pausado, robo_pausado_ate')
+      .select('id, nome, email, role, status, data_vencimento, robo_pausado, robo_pausado_ate, asaas_subscription_id, asaas_customer_id, assinatura_status, email_verificado, senha_alterada_em')
       .eq('id', payload.sub)
       .maybeSingle();
     if (error) throw error;
     if (!user) return res.status(401).json({ erro: 'Usuário não encontrado.' });
+    if (user.senha_alterada_em && payload.iat * 1000 < Date.parse(user.senha_alterada_em)) {
+      return res.status(401).json({ erro: 'Sessão expirada. Faça login novamente.' });
+    }
     req.user = user;
     next();
   } catch (e) {
@@ -731,7 +713,7 @@ app.post(
         status: 'ativo',
         data_vencimento: new Date(Date.now() + TRIAL_DAYS * DAY_MS).toISOString(),
       })
-      .select('id, nome, email, role, status, data_vencimento')
+      .select('id, nome, email, role, status, data_vencimento, email_verificado, assinatura_status')
       .single();
 
     if (error) {
@@ -739,6 +721,7 @@ app.post(
       throw error;
     }
     await supabase.from('config_robo').insert({ usuario_id: data.id });
+    conta.enviarVerificacao(data).catch((e) => log.error({ err: e.message }, 'Falha ao enviar verificação de e-mail'));
     res.status(201).json({ token: signToken(data), user: publicUser(data) });
   })
 );
@@ -758,6 +741,107 @@ app.post(
     if (!user || !ok) return res.status(401).json({ erro: 'E-mail ou senha incorretos.' });
 
     res.json({ token: signToken(user), user: publicUser(user) });
+  })
+);
+
+app.post(
+  '/api/auth/forgot',
+  authLimiter,
+  wrap(async (req, res) => {
+    const em = str(req.body.email, 254).toLowerCase();
+    if (EMAIL_RE.test(em)) {
+      conta.solicitarReset(em).catch((e) => log.error({ err: e.message }, 'Falha ao solicitar redefinição'));
+    }
+    res.json({ ok: true, mensagem: 'Se o e-mail estiver cadastrado, enviaremos um link para redefinir a senha.' });
+  })
+);
+
+app.post(
+  '/api/auth/reset',
+  authLimiter,
+  wrap(async (req, res) => {
+    const token = str(req.body.token, 200);
+    const senha = typeof req.body.senha === 'string' ? req.body.senha : '';
+    if (senha.length < 8 || senha.length > 72) {
+      return res.status(400).json({ erro: 'A senha deve ter entre 8 e 72 caracteres.' });
+    }
+    const r = await conta.redefinirSenha(token, senha);
+    if (!r.ok) return res.status(400).json({ erro: r.erro });
+    res.json({ ok: true });
+  })
+);
+
+app.post(
+  '/api/auth/verify-email',
+  authLimiter,
+  wrap(async (req, res) => {
+    const r = await conta.verificarEmail(str(req.body.token, 200));
+    if (!r.ok) return res.status(400).json({ erro: r.erro });
+    res.json({ ok: true });
+  })
+);
+
+app.post(
+  '/api/auth/resend-verification',
+  authLimiter,
+  requireAuth,
+  wrap(async (req, res) => {
+    if (req.user.email_verificado) return res.json({ ok: true, ja_verificado: true });
+    const r = await conta.enviarVerificacao(req.user);
+    if (r && r.cooldown) return res.status(429).json({ erro: 'Aguarde um minuto para reenviar.' });
+    res.json({ ok: true });
+  })
+);
+
+/* ---------- Plano / cobrança (Asaas) ---------- */
+
+const planoErro = (res, e) => {
+  if (e instanceof ErroNegocio) return res.status(e.status).json({ erro: e.message });
+  throw e;
+};
+
+app.get('/api/plano', requireAuth, (req, res) => {
+  res.json({
+    ...asaas.info(),
+    assinante: req.user.assinatura_status === 'ativa',
+    assinatura_status: req.user.assinatura_status || null,
+    data_vencimento: req.user.data_vencimento,
+  });
+});
+
+app.post(
+  '/api/plano/assinar',
+  requireAuth,
+  wrap(async (req, res) => {
+    try {
+      res.json(await asaas.assinar(req.user, str(req.body.cpf_cnpj, 30)));
+    } catch (e) {
+      planoErro(res, e);
+    }
+  })
+);
+
+app.get(
+  '/api/plano/cobranca',
+  requireAuth,
+  wrap(async (req, res) => {
+    try {
+      res.json({ url: await asaas.linkCobranca(req.user) });
+    } catch (e) {
+      planoErro(res, e);
+    }
+  })
+);
+
+app.delete(
+  '/api/plano',
+  requireAuth,
+  wrap(async (req, res) => {
+    try {
+      res.json(await asaas.cancelar(req.user));
+    } catch (e) {
+      planoErro(res, e);
+    }
   })
 );
 
@@ -791,6 +875,9 @@ app.get(
   '/api/whatsapp/qrcode',
   requireAuth,
   wrap(async (req, res) => {
+    if (!req.user.email_verificado && req.user.role !== 'admin') {
+      return res.status(403).json({ erro: 'Confirme seu e-mail para conectar o WhatsApp.', codigo: 'email_nao_verificado' });
+    }
     const s = await startSession(req.user.id);
     res.json(sessionView(s));
   })
@@ -844,7 +931,7 @@ app.put(
 
 /* ---------- Agendamentos ---------- */
 
-const AG_STATUS = ['pendente', 'confirmado', 'concluido', 'cancelado'];
+const AG_STATUS = ['pendente', 'confirmado', 'concluido', 'cancelado', 'faltou'];
 
 app.get(
   '/api/agendamentos',
@@ -882,7 +969,7 @@ app.post(
       origem: 'manual',
     });
     if (error) {
-      if (error.code === '23505') return res.status(409).json({ erro: 'Já existe um agendamento igual.' });
+      if (error.code === '23505') return res.status(409).json({ erro: 'Esse horário já está ocupado por outro agendamento.' });
       throw error;
     }
     res.status(201).json({ ok: true });
@@ -900,7 +987,12 @@ app.patch(
       .update({ status: req.body.status })
       .eq('id', req.params.id)
       .eq('usuario_id', req.user.id);
-    if (error) throw error;
+    if (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({ erro: 'Não dá para reativar: já existe outro agendamento nesse horário.' });
+      }
+      throw error;
+    }
     res.json({ ok: true });
   })
 );
@@ -929,13 +1021,14 @@ app.get(
   wrap(async (req, res) => {
     const { data, error } = await supabase
       .from('usuarios')
-      .select('id, nome, email, role, status, data_vencimento, criado_em')
+      .select('id, nome, email, role, status, data_vencimento, criado_em, assinatura_status, email_verificado')
       .order('criado_em', { ascending: false })
       .limit(1000);
     if (error) throw error;
     const usuarios = data.map((u) => ({
       ...u,
       estado: accountState(u),
+      assinante: u.assinatura_status === 'ativa',
       whatsapp: sessions.has(u.id) ? sessions.get(u.id).status : 'disconnected',
     }));
     res.json({ usuarios });
@@ -1036,6 +1129,7 @@ async function ensureAdmin() {
     senha: await bcrypt.hash(senha, 10),
     role: 'admin',
     status: 'ativo',
+    email_verificado: true,
     data_vencimento: new Date(Date.now() + 3650 * DAY_MS).toISOString(),
   });
   if (insErr) throw insErr;
@@ -1049,6 +1143,24 @@ const server = app.listen(PORT, () => {
     .then(() => restoreSessions())
     .catch((e) => log.error({ err: e.message }, 'Falha ao restaurar sessões'));
 });
+
+// Relatório diário às 20h (horário de Brasília). Para testar, defina RELATORIO_CRON='* * * * *' no ambiente.
+cron.schedule(
+  process.env.RELATORIO_CRON || '0 20 * * *',
+  () => {
+    relatorio.enviarRelatoriosDiarios().catch((e) => log.error({ err: e.message }, 'Falha no relatório diário'));
+  },
+  { timezone: TZ }
+);
+
+// Aviso de vencimento por e-mail, todo dia às 9h (Brasília).
+cron.schedule(
+  '0 9 * * *',
+  () => {
+    conta.avisarVencimentos().catch((e) => log.error({ err: e.message }, 'Falha nos avisos de vencimento'));
+  },
+  { timezone: TZ }
+);
 
 let shuttingDown = false;
 async function shutdown(signal) {

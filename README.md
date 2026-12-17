@@ -120,3 +120,36 @@ npm run dev
 - **Bloqueio:** a cada mensagem o servidor relê `usuarios` no Supabase. Se `status != 'ativo'` ou `data_vencimento` passou, a IA não é chamada.
 - **Agendamento pela IA:** o prompt instrui o modelo a anexar uma linha `[[AGENDAR|...]]` após a confirmação do cliente; o servidor valida, grava em `agendamentos` e remove a linha antes de enviar a resposta.
 - **Segurança:** senhas com bcrypt, JWT HS256 de 7 dias revalidado no banco a cada requisição, rate limit, Helmet, CSP com nonce, validação de entradas e front-end montado apenas com `textContent`/nós de texto (sem `innerHTML`).
+
+---
+
+## Novidades da versão 4
+
+### Atualizando um projeto que já está no ar
+1. No Supabase, abra **SQL Editor** e rode o `schema.sql` de novo. Ele é idempotente: não apaga dados e só adiciona o que falta. Quem já tinha conta continua com o e-mail como confirmado.
+2. Faça o deploy do novo código (`git push`). O Render roda `npm install`, que instala o `node-cron`.
+3. Configure as variáveis novas abaixo, se for usar cobrança e e-mail.
+
+### Anti-ban, anti-overbooking e relatório diário
+- **Fila anti-ban**: toda mensagem sai com "digitando…" e um atraso aleatório de 2 a 5 segundos.
+- **Anti-overbooking**: se o horário pedido já está ocupado, o robô responde "Esse horário já está ocupado. Temos vaga às 14h ou às 16h, qual prefere?" (com os horários livres mais próximos). O banco também bloqueia duplicidade.
+- **Relatório às 20h** (Brasília) no WhatsApp do dono: faltas do dia e agendamentos pendentes de pagamento. Para testar, use `RELATORIO_CRON='* * * * *'`.
+
+### Cobrança automática com Asaas
+1. Crie a conta no Asaas (comece pelo **sandbox**) e gere a chave de API em *Integrações*.
+2. No Render, defina `ASAAS_API_KEY`, `PLANO_VALOR` (ex.: `49.90`), `PLANO_NOME` e `ASAAS_WEBHOOK_TOKEN` (invente um texto de 32 a 255 caracteres).
+3. No Asaas, em *Integrações → Webhooks*, crie um webhook para `https://SEU-APP.onrender.com/webhooks/asaas`, com **token de autenticação** igual ao `ASAAS_WEBHOOK_TOKEN`, e marque os eventos de **cobrança** (`PAYMENT_*`) e de **assinatura**.
+4. O cliente abre a aba **Meu plano**, informa CPF/CNPJ e paga por Pix, boleto ou cartão. Quando o Asaas avisa que o pagamento foi recebido, o vencimento avança 30 dias automaticamente. Estorno e chargeback retiram os dias.
+5. **Tolerância**: assinantes com pagamento atrasado continuam ativos por `DIAS_TOLERANCIA` dias (padrão 3) antes da suspensão. Quem não assina não tem tolerância.
+
+### Recuperação de senha e confirmação de e-mail
+- Defina `RESEND_API_KEY` e `EMAIL_FROM` (domínio verificado no Resend) e `APP_URL`.
+- "Esqueci minha senha" envia um link válido por 1 hora, de uso único. Ao redefinir, as sessões antigas deixam de valer.
+- Novas contas precisam confirmar o e-mail (link válido por 24 horas) para conectar o WhatsApp.
+- O sistema avisa por e-mail 2 dias antes do vencimento de quem ainda não assina.
+
+### Testes
+`npm test` roda os testes automáticos (regras de conta, fila, e-mail, webhook e validações do Asaas).
+
+### O que ainda NÃO foi testado de verdade
+Foi tudo verificado com simulações, não com os serviços reais: WhatsApp, Supabase, Groq, Asaas e Resend. Faça o primeiro teste no **sandbox do Asaas** antes de cobrar clientes. Em especial, o link da 2ª via (`invoiceUrl`) não foi confirmado na API real; se ele vier vazio, o sistema usa o link do boleto.
